@@ -1,0 +1,88 @@
+name: Timetick
+description: >-
+  Run Timetick tests or test plans on simulators or real hardware, and fail the
+  job when they fail.
+author: Timetick
+branding:
+  icon: zap
+  color: blue
+
+inputs:
+  api-key:
+    description: Timetick API key (Account → API keys in the Timetick portal)
+    required: true
+  endpoint:
+    description: Timetick GraphQL API endpoint
+    required: false
+    default: https://app.timetick.io/graphql
+  project-id:
+    description: Timetick project id (sent as the x-project-id header)
+    required: false
+  sim-world-id:
+    description: Simulation world id to run in (defaults to the first one)
+    required: false
+  test-id:
+    description: Test id to run. Mutually exclusive with test-plan-id
+    required: false
+  test-plan-id:
+    description: Test plan id to launch. Mutually exclusive with test-id
+    required: false
+  simulators:
+    description: Existing simulator ids to run on, comma separated
+    required: false
+  hardware:
+    description: Hardware device ids to run on, comma separated
+    required: false
+  create-simulators:
+    description: Number of simulators to create for this run and delete afterwards
+    required: false
+  model-id:
+    description: Charger model id for created simulators (default resolved from the project)
+    required: false
+  endpoint-id:
+    description: Endpoint id for created simulators (default resolved from the project)
+    required: false
+  protocol:
+    description: OCPP protocol for created simulators (default taken from the charger model)
+    required: false
+  timeout:
+    description: Max time to wait for the run to finish, e.g. 30m
+    required: false
+    default: 30m
+  poll-interval:
+    description: How often to check the run status, e.g. 10s
+    required: false
+    default: 10s
+  wait:
+    description: Wait for the result. false starts the run and returns immediately
+    required: false
+    default: "true"
+  teardown:
+    description: Delete simulators created by this action after the run
+    required: false
+    default: "true"
+  junit:
+    description: Path to write a JUnit XML report to
+    required: false
+    default: timetick-junit.xml
+  summary:
+    description: Path to write a markdown summary to (the job summary is always written)
+    required: false
+
+outputs:
+  test-run-id:
+    description: Id of the test run that was created
+  test-plan-id:
+    description: Id of the test plan that was launched
+  status:
+    description: Final status (COMPLETED, FAILED, SKIPPED, ...)
+  passed:
+    description: "true when the run or plan passed"
+  app-url:
+    description: Timetick app URL
+  created-simulator-ids:
+    description: Comma separated ids of simulators created by this action
+
+runs:
+  using: node20
+  main: dist/index.js

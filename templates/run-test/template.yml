@@ -1,0 +1,90 @@
+spec:
+  inputs:
+    test-id:
+      description: Test id to run. Mutually exclusive with test-plan-id
+      default: ""
+    test-plan-id:
+      description: Test plan id to launch. Mutually exclusive with test-id
+      default: ""
+    endpoint:
+      description: Timetick GraphQL API endpoint
+      default: https://app.timetick.io/graphql
+    project-id:
+      description: Timetick project id (sent as the x-project-id header)
+      default: ""
+    sim-world-id:
+      description: Simulation world id to run in (defaults to the first one)
+      default: ""
+    simulators:
+      description: Existing simulator ids to run on, comma separated
+      default: ""
+    hardware:
+      description: Hardware device ids to run on, comma separated
+      default: ""
+    create-simulators:
+      description: Number of simulators to create for this run and delete afterwards
+      default: ""
+    model-id:
+      description: Charger model id for created simulators (default resolved from the project)
+      default: ""
+    endpoint-id:
+      description: Endpoint id for created simulators (default resolved from the project)
+      default: ""
+    protocol:
+      description: OCPP protocol for created simulators (default taken from the charger model)
+      default: ""
+    timeout:
+      description: Max time to wait for the run to finish
+      default: 30m
+    poll-interval:
+      description: How often to check the run status
+      default: 10s
+    wait:
+      description: Wait for the result. false starts the run and returns immediately
+      default: "true"
+    teardown:
+      description: Delete simulators created by this job after the run
+      default: "true"
+    version:
+      description: Version of the integration to run
+      default: v1
+    image:
+      description: Node image the job runs in
+      default: node:20-alpine
+    job-name:
+      description: Name of the generated job
+      default: timetick-test
+    stage:
+      description: Pipeline stage for the generated job
+      default: test
+---
+
+"$[[ inputs.job-name ]]":
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  variables:
+    INPUT_TEST_ID: $[[ inputs.test-id ]]
+    INPUT_TEST_PLAN_ID: $[[ inputs.test-plan-id ]]
+    INPUT_ENDPOINT: $[[ inputs.endpoint ]]
+    INPUT_PROJECT_ID: $[[ inputs.project-id ]]
+    INPUT_SIM_WORLD_ID: $[[ inputs.sim-world-id ]]
+    INPUT_SIMULATORS: $[[ inputs.simulators ]]
+    INPUT_HARDWARE: $[[ inputs.hardware ]]
+    INPUT_CREATE_SIMULATORS: $[[ inputs.create-simulators ]]
+    INPUT_MODEL_ID: $[[ inputs.model-id ]]
+    INPUT_ENDPOINT_ID: $[[ inputs.endpoint-id ]]
+    INPUT_PROTOCOL: $[[ inputs.protocol ]]
+    INPUT_TIMEOUT: $[[ inputs.timeout ]]
+    INPUT_POLL_INTERVAL: $[[ inputs.poll-interval ]]
+    INPUT_WAIT: $[[ inputs.wait ]]
+    INPUT_TEARDOWN: $[[ inputs.teardown ]]
+    INPUT_JUNIT: timetick-junit.xml
+  script:
+    - wget -qO timetick.js "https://gitlab.com/TimeTickIO/timetick-ci/-/raw/$[[ inputs.version ]]/dist/index.js"
+    - node timetick.js
+  artifacts:
+    when: always
+    paths:
+      - timetick-junit.xml
+    reports:
+      junit: timetick-junit.xml
