@@ -1,4 +1,4 @@
-name: Timetick
+name: TimeTick Test Runner
 description: >-
   Run Timetick tests or test plans on simulators or real hardware, and fail the
   job when they fail.

@@ -8,8 +8,6 @@ and fails the job if the tests fail.
 - **GitLab CI/CD** — `include: component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1`
 - **Anything else** — one Node file, run it with environment variables
 
-Nothing to install.
-
 Create the API key in the Timetick portal under **Account (right top corner) → API keys** and store
 it as a secret (`TIMETICK_API_TOKEN`).
 
