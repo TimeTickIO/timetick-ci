@@ -5,7 +5,7 @@ your own devices with our CSMS), runs a TimeTick test or test plan, waits for th
 and fails the job if the tests fail.
 
 - **GitHub Actions** — `uses: TimeTickIO/timetick-ci@v1`
-- **GitLab CI/CD** — `component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1`
+- **GitLab CI/CD** — `component: gitlab.com/TimeTickIO/timetick-ci/run-test@1.0.0`
 - **Anything else** — one Node file, run it with environment variables
 
 Create the API key in the Timetick portal under **Account (right top corner) → API keys** and store
@@ -92,7 +92,7 @@ Publish a test report with any JUnit reporter:
 
 ```yaml
 include:
-  - component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1
+  - component: gitlab.com/TimeTickIO/timetick-ci/run-test@1.0.0
     inputs:
       test-id: test_id_123
       create-simulators: "2"
@@ -109,7 +109,7 @@ The example of run configuration:
 
 ```yaml
 include:
-  - component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1
+  - component: gitlab.com/TimeTickIO/timetick-ci/run-test@1.0.0
     inputs:
       test-id: test_123
       simulators: sim_id_1,sim_id_2
@@ -120,7 +120,7 @@ GitLab-only inputs:
 
 | Input      | Default          | Description                          |
 | ---------- | ---------------- | ------------------------------------ |
-| `version`  | `v1`             | Which tag of this project to run     |
+| `version`  | `1.0.0`          | Which tag of this project to run     |
 | `image`    | `node:20-alpine` | Node image the job runs in           |
 | `job-name` | `timetick-test`  | Name of the generated job            |
 | `stage`    | `test`           | Pipeline stage for the generated job |
@@ -170,7 +170,7 @@ The integration is one Node (20+) file. Inputs are environment variables named
 `INPUT_<NAME>`, with dashes replaced by underscores:
 
 ```bash
-wget -qO timetick.js https://gitlab.com/TimeTickIO/timetick-ci/-/raw/v1/dist/index.js
+wget -qO timetick.js https://gitlab.com/TimeTickIO/timetick-ci/-/raw/1.0.0/dist/index.js
 
 TIMETICK_API_TOKEN="$TIMETICK_API_TOKEN" \
 INPUT_TEST_ID=test_id_123 \
