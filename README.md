@@ -5,7 +5,7 @@ your own devices with our CSMS), runs a TimeTick test or test plan, waits for th
 and fails the job if the tests fail.
 
 - **GitHub Actions** — `uses: TimeTickIO/timetick-ci@v1`
-- **GitLab CI/CD** — `include: component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1`
+- **GitLab CI/CD** — `component: gitlab.com/TimeTickIO/timetick-ci/run-test@v1`
 - **Anything else** — one Node file, run it with environment variables
 
 Create the API key in the Timetick portal under **Account (right top corner) → API keys** and store
@@ -98,7 +98,7 @@ include:
       create-simulators: "2"
 ```
 
-Add the API key should be a **masked** CI/CD variable named `TIMETICK_API_TOKEN` — it is
+The API key must be a **masked** CI/CD variable named `TIMETICK_API_TOKEN` — it is
 read from the environment, not from an input, so it never appears in your
 pipeline configuration.
 
@@ -116,8 +116,14 @@ include:
       hardware: hw_id_9
 ```
 
-Three extra inputs are GitLab-only: `version` (which release to run, default
-`v1`), `image` (Node image, default `node:20-alpine`), `job-name` and `stage`.
+GitLab-only inputs:
+
+| Input      | Default          | Description                          |
+| ---------- | ---------------- | ------------------------------------ |
+| `version`  | `v1`             | Which tag of this project to run     |
+| `image`    | `node:20-alpine` | Node image the job runs in           |
+| `job-name` | `timetick-test`  | Name of the generated job            |
+| `stage`    | `test`           | Pipeline stage for the generated job |
 
 ---
 
@@ -136,8 +142,8 @@ Shared by both platforms.
 | `model-id`          | first from the project            | Charger model for created simulators                               |
 | `endpoint-id`       | first from the project            | Endpoint for created simulators                                    |
 | `protocol`          | taken from the charger model      | OCPP protocol for created simulators                               |
-| `base-name`         | `ci-run-<timestamp>`              | Name for created simulators, supports `{NUMBER}`, `{MODEL_NAME}`, `{PROTOCOL}` |
-| `runs`              | as many as the devices fill       | Runs to start, each on its own devices (20 sims, 1-device test → 20 runs) |
+| `base-name`         | `ci-run-<timestamp>`              | Name for created simulators, supports name tokens                  |
+| `runs`              | as many as the devices fill       | Runs to start, each on its own set of devices                      |
 | `sim-world-id`      | first sim world                   | Simulation world to run in                                         |
 | `project-id`        | —                                 | Sent as the `x-project-id` header                                  |
 | `endpoint`          | `https://app.timetick.io/graphql` | API endpoint                                                       |
@@ -147,6 +153,14 @@ Shared by both platforms.
 | `teardown`          | `true`                            | Delete the simulators this job created                             |
 | `junit`             | `timetick-junit.xml`              | JUnit report path                                                  |
 | `summary`           | —                                 | Extra markdown results path (the job summary is always written)    |
+
+**`base-name`** accepts the same tokens as the portal — `{NUMBER}`,
+`{MODEL_NAME}` and `{PROTOCOL}` — so `pr-{NUMBER}` names the simulators
+`pr-1`, `pr-2`, and so on.
+
+**`runs`** decides how many times the test is started. A run uses one device per
+requirement, so 20 simulators on a single-device test give 20 runs by default,
+each on its own simulator. Set it explicitly to run fewer.
 
 ---
 
