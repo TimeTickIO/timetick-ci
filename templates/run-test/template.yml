@@ -33,6 +33,12 @@ spec:
     protocol:
       description: OCPP protocol for created simulators (default taken from the charger model)
       default: ""
+    base-name:
+      description: Name for created simulators, supports {NUMBER}, {MODEL_NAME} and {PROTOCOL}. Defaults to a timestamped ci-run name
+      default: ""
+    runs:
+      description: How many test runs to start, each on its own set of devices
+      default: ""
     timeout:
       description: Max time to wait for the run to finish
       default: 30m
@@ -58,7 +64,6 @@ spec:
       description: Pipeline stage for the generated job
       default: test
 ---
-
 "$[[ inputs.job-name ]]":
   stage: $[[ inputs.stage ]]
   image: $[[ inputs.image ]]
@@ -74,6 +79,8 @@ spec:
     INPUT_MODEL_ID: $[[ inputs.model-id ]]
     INPUT_ENDPOINT_ID: $[[ inputs.endpoint-id ]]
     INPUT_PROTOCOL: $[[ inputs.protocol ]]
+    INPUT_BASE_NAME: $[[ inputs.base-name ]]
+    INPUT_RUNS: $[[ inputs.runs ]]
     INPUT_TIMEOUT: $[[ inputs.timeout ]]
     INPUT_POLL_INTERVAL: $[[ inputs.poll-interval ]]
     INPUT_WAIT: $[[ inputs.wait ]]

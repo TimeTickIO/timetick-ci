@@ -42130,6 +42130,13 @@ function escapeXml(value) {
 }
 var kindLabel = (report) => report.kind === "run" ? "test run" : "test plan";
 function testCases(report) {
+  if (report.runs && report.runs.length > 0) {
+    return report.runs.map((run2) => ({
+      name: `run ${run2.id}`,
+      className: report.name,
+      failureMessage: report.waited && run2.status !== "COMPLETED" ? run2.failReason || `run finished with status ${run2.status}` : void 0
+    }));
+  }
   if (report.chargers.length > 0) {
     return report.chargers.map((charger) => ({
       name: charger.baseName,
@@ -42187,6 +42194,17 @@ function renderSummary(report) {
   if (report.failReason) {
     lines.push(`| Fail reason | ${report.failReason} |`);
   }
+  if (report.runs && report.runs.length > 0) {
+    const completed = report.runs.filter((run2) => run2.status === "COMPLETED").length;
+    lines.push(
+      ``,
+      `### Runs (${completed}/${report.runs.length} completed)`,
+      ``,
+      `| Test run | Status |`,
+      `| --- | --- |`,
+      ...report.runs.map((run2) => `| \`${run2.id}\` | ${run2.status} |`)
+    );
+  }
   if (report.chargers.length > 0) {
     lines.push(
       ``,
@@ -42219,81 +42237,6 @@ async function writeSummary(report, summaryPath, env = process.env) {
   }
 }
 
-// src/core/devices.ts
-var CI_SIM_TAG = "ci-run";
-async function createSimulators(client, options) {
-  const { count, simWorldId } = options;
-  if (!Number.isInteger(count) || count < 1) {
-    throw new UsageError(`The create-sims input must be a positive integer, got "${count}".`);
-  }
-  let modelId = options.modelId;
-  let protocol = options.protocol;
-  if (!modelId || !protocol) {
-    const { records: models } = await client.models.list({ simWorldId });
-    const model = models[0];
-    if (!model) {
-      throw new UsageError(
-        `No charger models found in sim world ${simWorldId}; create one first or check the sim-world-id input.`
-      );
-    }
-    modelId = modelId ?? model.id;
-    protocol = protocol ?? model.protocol;
-  }
-  let endpointId = options.endpointId;
-  if (!endpointId) {
-    const { records: endpoints } = await client.endpoints.list({ simWorldId });
-    const endpoint = endpoints[0];
-    if (!endpoint) {
-      throw new UsageError(
-        `No endpoints found in sim world ${simWorldId}; create one first or check the sim-world-id input.`
-      );
-    }
-    endpointId = endpoint.id;
-  }
-  const prefix = options.namePrefix ?? CI_SIM_TAG;
-  const stamp = Date.now();
-  const created = [];
-  for (let i = 0; i < count; i += 1) {
-    const sim = await client.simulators.create({
-      baseName: `${prefix}-${stamp}-${i + 1}`,
-      simWorldId,
-      chargerModelId: modelId,
-      endpointId,
-      protocol,
-      location: { lat: 0, lng: 0 },
-      tags: [{ name: CI_SIM_TAG }]
-    });
-    if (!sim) {
-      throw new UsageError("Simulator creation returned no charger from the API.");
-    }
-    created.push({ id: sim.id, baseName: sim.baseName });
-  }
-  return created;
-}
-async function teardownSimulators(client, simulatorIds, onError = () => {
-}) {
-  for (const simId of simulatorIds) {
-    try {
-      await client.simulators.delete(simId);
-    } catch (error) {
-      onError(simId, error);
-    }
-  }
-}
-function buildDeviceSelection(input) {
-  return [
-    ...input.simulatorIds.map(
-      (deviceId) => ({ deviceId, deviceMode: "SIMULATOR" })
-    ),
-    ...input.hardwareIds.map(
-      (deviceId) => ({ deviceId, deviceMode: "HARDWARE" })
-    ),
-    ...input.createdSimulators.map(
-      (sim) => ({ deviceId: sim.id, deviceMode: "SIMULATOR" })
-    )
-  ];
-}
-
 // src/core/poller.ts
 var TERMINAL_STATUSES = /* @__PURE__ */ new Set([
   "COMPLETED",
@@ -42324,7 +42267,233 @@ async function pollUntil(fetchValue, options) {
   }
 }
 
+// src/core/devices.ts
+var CI_SIM_TAG = "ci-run";
+var CI_SIM_TAG_COLOR = "#3D6BC6";
+var PROTOCOLS = ["OCPP_1_6", "OCPP_2_0_1"];
+var BASE_NAME_TOKENS = ["NUMBER", "MODEL_NAME", "PROTOCOL"];
+var BASE_NAME_PATTERN = /^[a-zA-Z0-9_{}\-]+$/;
+function validateBaseName(baseName) {
+  if (!BASE_NAME_PATTERN.test(baseName)) {
+    throw new UsageError(
+      `Invalid base-name "${baseName}". Use Latin letters, numbers, "-", "_" and {TOKEN} placeholders only \u2014 no spaces.`
+    );
+  }
+  for (const token of baseName.match(/\{([^}]*)\}/g) ?? []) {
+    const name = token.slice(1, -1);
+    if (!BASE_NAME_TOKENS.some((known) => known === name)) {
+      throw new UsageError(
+        `Unknown base-name token "${token}"; supported tokens are ${BASE_NAME_TOKENS.map(
+          (known) => `{${known}}`
+        ).join(", ")}.`
+      );
+    }
+  }
+  return baseName;
+}
+function searchPrefix(baseName) {
+  const brace = baseName.indexOf("{");
+  return brace === -1 ? baseName : baseName.slice(0, brace);
+}
+function parseProtocol(value) {
+  const match = PROTOCOLS.find((protocol) => protocol === value);
+  if (!match) {
+    throw new UsageError(
+      `Unknown protocol "${value}"; expected one of ${PROTOCOLS.join(", ")}.`
+    );
+  }
+  return match;
+}
+async function createSimulators(client, options) {
+  const { count, simWorldId } = options;
+  if (!Number.isInteger(count) || count < 1) {
+    throw new UsageError(`The create-sims input must be a positive integer, got "${count}".`);
+  }
+  let modelId = options.modelId;
+  let protocol = options.protocol ? parseProtocol(options.protocol) : void 0;
+  if (!modelId) {
+    const { records: models } = await client.models.list({ simWorldId });
+    const model = models[0];
+    if (!model) {
+      throw new UsageError(
+        `No charger models found in sim world ${simWorldId}; create one first or check the sim-world-id input.`
+      );
+    }
+    modelId = model.id;
+    protocol = protocol ?? model.protocol;
+  } else if (!protocol) {
+    const model = await client.models.get(modelId);
+    if (!model) {
+      throw new UsageError(
+        `Charger model ${modelId} was not found; check the model-id input.`
+      );
+    }
+    protocol = model.protocol;
+  }
+  let endpointId = options.endpointId;
+  if (!endpointId) {
+    const { records: endpoints } = await client.endpoints.list({ simWorldId });
+    const endpoint = endpoints[0];
+    if (!endpoint) {
+      throw new UsageError(
+        `No endpoints found in sim world ${simWorldId}; create one first or check the sim-world-id input.`
+      );
+    }
+    endpointId = endpoint.id;
+  }
+  const baseName = options.baseName ? validateBaseName(options.baseName) : (
+    // Timestamped so that concurrent jobs never collide on a name.
+    `${CI_SIM_TAG}-${Date.now()}`
+  );
+  const search = searchPrefix(baseName);
+  const pageSize = Math.max(count * 2, 50);
+  const preexisting = new Set(
+    (await client.simulators.list({
+      simWorldId,
+      searchValue: search,
+      pagination: { page: 1, pageSize }
+    })).records.map((record) => record.id)
+  );
+  await client.simulators.createBulk({
+    baseName,
+    simWorldId,
+    chargersAmount: count,
+    chargerModelId: modelId,
+    endpointId,
+    protocol,
+    location: { lat: 0, lng: 0 }
+  });
+  const created = [];
+  const poll = await pollUntil(
+    async () => {
+      const { records } = await client.simulators.list({
+        simWorldId,
+        searchValue: search,
+        pagination: { page: 1, pageSize }
+      });
+      for (const record of records) {
+        if (preexisting.has(record.id)) continue;
+        preexisting.add(record.id);
+        const simulator = { id: record.id, baseName: record.baseName, protocol };
+        created.push(simulator);
+        options.onCreated?.(simulator);
+      }
+      return created.length;
+    },
+    {
+      intervalMs: options.provisionPollIntervalMs ?? 2e3,
+      timeoutMs: options.provisionTimeoutMs ?? 18e4,
+      isTerminal: (found) => found >= count,
+      sleep: options.sleep
+    }
+  );
+  if (poll.timedOut) {
+    throw new UsageError(
+      `Only ${created.length} of ${count} simulator(s) appeared within ${Math.round(
+        (options.provisionTimeoutMs ?? 18e4) / 1e3
+      )}s. Bulk creation is queued server-side; check the sim world for stuck jobs.`
+    );
+  }
+  if (options.projectId) {
+    await tagSimulators(client, created, options.projectId, options.onTagError);
+  }
+  return created;
+}
+async function tagSimulators(client, simulators, projectId, onError = () => {
+}) {
+  for (const simulator of simulators) {
+    try {
+      await client.tags.linkOrCreate({
+        projectId,
+        entityId: simulator.id,
+        entityType: "CHARGER",
+        name: CI_SIM_TAG,
+        color: CI_SIM_TAG_COLOR
+      });
+    } catch (error) {
+      onError(simulator.id, error);
+    }
+  }
+}
+async function teardownSimulators(client, simulatorIds, onError = () => {
+}) {
+  for (const simId of simulatorIds) {
+    try {
+      await client.simulators.delete(simId);
+    } catch (error) {
+      onError(simId, error);
+    }
+  }
+}
+function buildDeviceSelection(input) {
+  return [
+    ...input.simulatorIds.map(
+      (deviceId) => ({ deviceId, deviceMode: "SIMULATOR" })
+    ),
+    ...input.hardwareIds.map(
+      (deviceId) => ({ deviceId, deviceMode: "HARDWARE" })
+    ),
+    ...input.createdSimulators.map(
+      (sim) => ({
+        deviceId: sim.id,
+        deviceMode: "SIMULATOR",
+        protocol: sim.protocol
+      })
+    )
+  ];
+}
+
 // src/core/requirements.ts
+function toApiDevice(device) {
+  return { deviceId: device.deviceId, deviceMode: device.deviceMode };
+}
+function toApiDevices(pairs) {
+  return pairs.map((pair) => ({ requirementId: pair.requirementId, ...toApiDevice(pair) }));
+}
+function requiredProtocol(requirement) {
+  return requirement.params?.find((param) => param.key === "protocol")?.value;
+}
+function assertProtocolsMatch(pairs, requirements) {
+  const wanted = new Map(requirements.map((req) => [req.id, requiredProtocol(req)]));
+  const mismatches = pairs.filter((pair) => {
+    const expected = wanted.get(pair.requirementId);
+    return expected && pair.protocol && pair.protocol !== expected;
+  });
+  if (mismatches.length === 0) return;
+  const detail = mismatches.map(
+    (pair) => `${pair.deviceId} is ${pair.protocol}, requirement ${pair.requirementId} needs ${wanted.get(pair.requirementId)}`
+  ).join("; ");
+  throw new UsageError(`Device protocol does not match the test's requirements: ${detail}.`);
+}
+function resolveRunCount(requirements, deviceCount, requestedRuns) {
+  const perRun = requirements.length;
+  if (perRun === 0) return 1;
+  if (requestedRuns !== void 0) {
+    const needed = perRun * requestedRuns;
+    if (deviceCount !== needed) {
+      throw new UsageError(
+        `${requestedRuns} run(s) of this test need exactly ${needed} device(s) (${perRun} per run), but ${deviceCount} were selected.`
+      );
+    }
+    return requestedRuns;
+  }
+  if (deviceCount <= perRun) return 1;
+  if (deviceCount % perRun !== 0) {
+    throw new UsageError(
+      `${deviceCount} device(s) selected, but this test uses ${perRun} per run, which does not divide evenly. Select a multiple of ${perRun}, or set the runs input.`
+    );
+  }
+  return deviceCount / perRun;
+}
+function mapBulkRequirements(requirements, devices, runs) {
+  return requirements.map((requirement, index) => ({
+    requirementId: requirement.id,
+    includedDevices: Array.from(
+      { length: runs },
+      (_, run2) => devices[run2 * requirements.length + index]
+    )
+  }));
+}
 function mapRequirements(requirements, devices) {
   if (requirements.length === 0) {
     return [];
@@ -42337,7 +42506,8 @@ function mapRequirements(requirements, devices) {
   return requirements.map((requirement, index) => ({
     requirementId: requirement.id,
     deviceId: devices[index % devices.length].deviceId,
-    deviceMode: devices[index % devices.length].deviceMode
+    deviceMode: devices[index % devices.length].deviceMode,
+    protocol: devices[index % devices.length].protocol
   }));
 }
 
@@ -42345,6 +42515,7 @@ function mapRequirements(requirements, devices) {
 function appUrlFromEndpoint(endpoint) {
   return endpoint.replace(/\/graphql\/?$/, "");
 }
+var DEFAULT_SPEEDUP = 1;
 var statusOf = (status) => status ?? "UNKNOWN";
 var Runner = class {
   constructor(client, log = () => {
@@ -42373,30 +42544,59 @@ var Runner = class {
     this.log(
       `Test "${test.name}" requires ${test.requirements.length} device slot(s).`
     );
+    const runs = resolveRunCount(
+      test.requirements,
+      options.simulatorIds.length + options.hardwareIds.length + (options.createSimulators ?? 0),
+      options.runs
+    );
     let createdSimulators = [];
     let report;
     try {
       if (options.createSimulators && options.createSimulators > 0) {
         this.log(`Auto-creating ${options.createSimulators} simulator(s)...`);
-        createdSimulators = await createSimulators(this.client, {
+        await createSimulators(this.client, {
           count: options.createSimulators,
           simWorldId,
           modelId: options.modelId,
           endpointId: options.endpointId,
-          protocol: options.protocol
+          protocol: options.protocol,
+          baseName: options.baseName,
+          projectId: options.projectId,
+          provisionTimeoutMs: options.provisionTimeoutMs,
+          provisionPollIntervalMs: options.pollIntervalMs,
+          onCreated: (sim) => createdSimulators.push(sim),
+          onTagError: (simId, error) => this.log(
+            `Warning: could not tag sim ${simId}: ${error instanceof Error ? error.message : String(error)}`
+          )
         });
         this.log(`Created sims: ${createdSimulators.map((s) => s.id).join(", ")}`);
       }
-      const devices = buildDeviceSelection({
-        simulatorIds: options.simulatorIds,
-        hardwareIds: options.hardwareIds,
-        createdSimulators
-      });
+      const devices = await this.withProtocols(
+        buildDeviceSelection({
+          simulatorIds: options.simulatorIds,
+          hardwareIds: options.hardwareIds,
+          createdSimulators
+        })
+      );
+      if (runs > 1) {
+        report = await this.runBatch({
+          options,
+          simWorldId,
+          testName: test.name,
+          requirements: test.requirements,
+          devices,
+          runs,
+          createdSimulators
+        });
+        return report;
+      }
       const requirementDevices = mapRequirements(test.requirements, devices);
+      assertProtocolsMatch(requirementDevices, test.requirements);
       const run2 = await this.client.testRuns.create({
-        testId: options.testId,
+        scenarioId: options.testId,
         simWorldId,
-        requirementDevices,
+        requirementDevices: toApiDevices(requirementDevices),
+        speedup: DEFAULT_SPEEDUP,
         scheduleMode: "NOW"
       });
       if (!run2) {
@@ -42472,7 +42672,8 @@ var Runner = class {
       });
       return report;
     } finally {
-      if (options.wait && options.teardown && createdSimulators.length > 0) {
+      const keepForRun = report !== void 0 && !options.wait;
+      if (options.teardown && !keepForRun && createdSimulators.length > 0) {
         this.log(`Tearing down ${createdSimulators.length} auto-created sim(s)...`);
         await teardownSimulators(
           this.client,
@@ -42484,6 +42685,148 @@ var Runner = class {
         if (report) report.tornDown = true;
       }
     }
+  }
+  /**
+   * Starts one run per device set and waits for all of them.
+   *
+   * The bulk mutation returns only a status — no ids, no group id — and the runs
+   * are materialised by a worker, so the batch is identified by diffing the
+   * scenario's runs against a snapshot taken beforehand.
+   */
+  /**
+   * Fills in the protocol of simulators this job did not create, so the
+   * requirement check below can compare like for like. Hardware is left alone:
+   * it is a different resource and its protocol is not part of this lookup.
+   */
+  async withProtocols(devices) {
+    return Promise.all(
+      devices.map(async (device) => {
+        if (device.protocol || device.deviceMode !== "SIMULATOR") return device;
+        const simulator = await this.client.simulators.get(device.deviceId);
+        if (!simulator) {
+          throw new UsageError(`Simulator ${device.deviceId} was not found in this sim world.`);
+        }
+        return { ...device, protocol: simulator.protocol };
+      })
+    );
+  }
+  async runBatch(input) {
+    const { options, simWorldId, testName, createdSimulators, runs } = input;
+    const bulkRequirementDevices = mapBulkRequirements(
+      input.requirements,
+      input.devices,
+      runs
+    );
+    assertProtocolsMatch(
+      bulkRequirementDevices.flatMap(
+        (entry) => entry.includedDevices.map((device) => ({
+          requirementId: entry.requirementId,
+          ...device
+        }))
+      ),
+      input.requirements
+    );
+    const listRuns = async () => {
+      const { records } = await this.client.testRuns.list({
+        simWorldId,
+        filters: { scenarioIds: [options.testId] },
+        pagination: { page: 1, pageSize: Math.max(runs * 2, 50) }
+      });
+      return records;
+    };
+    const before = new Set((await listRuns()).map((run2) => run2.id));
+    const startedAt = Date.now();
+    this.log(`Starting ${runs} test run(s), one per device set...`);
+    await this.client.testRuns.createBulkRuns({
+      scenarioId: options.testId,
+      simWorldId,
+      multiplier: runs,
+      speedup: DEFAULT_SPEEDUP,
+      scheduleMode: "NOW",
+      bulkRequirementDevices: bulkRequirementDevices.map((entry) => ({
+        requirementId: entry.requirementId,
+        includedDevices: entry.includedDevices.map(toApiDevice)
+      }))
+    });
+    const appearance = await pollUntil(
+      async () => (await listRuns()).filter((run2) => !before.has(run2.id)),
+      {
+        intervalMs: options.pollIntervalMs,
+        timeoutMs: options.provisionTimeoutMs ?? 18e4,
+        isTerminal: (created) => created.length >= runs
+      }
+    );
+    const runIds = appearance.value.map((run2) => run2.id);
+    if (appearance.timedOut) {
+      throw new UsageError(
+        `Only ${runIds.length} of ${runs} test run(s) were created; the batch is queued server-side.`
+      );
+    }
+    this.log(`Created runs: ${runIds.join(", ")}`);
+    if (!options.wait) {
+      return this.buildStressReport({
+        runs: runIds.map((id) => ({ id, status: "PLANNED" })),
+        testName,
+        timedOut: false,
+        waited: false,
+        durationMs: 0,
+        createdSimulators,
+        endpoint: options.endpoint
+      });
+    }
+    let lastDone = -1;
+    const poll = await pollUntil(
+      async () => {
+        const runs2 = await Promise.all(
+          runIds.map(async (id) => {
+            const details = await this.client.testRuns.get(id);
+            return {
+              id,
+              status: details ? details.status : "UNKNOWN",
+              failReason: details?.failReason ?? null
+            };
+          })
+        );
+        const done = runs2.filter((run2) => isTerminalStatus(run2.status)).length;
+        if (done !== lastDone) {
+          this.log(`Stress batch: ${done}/${runs2.length} run(s) finished.`);
+          lastDone = done;
+        }
+        return runs2;
+      },
+      {
+        intervalMs: options.pollIntervalMs,
+        timeoutMs: Math.max(options.timeoutMs - (Date.now() - startedAt), 0),
+        isTerminal: (runs2) => runs2.every((run2) => isTerminalStatus(run2.status))
+      }
+    );
+    return this.buildStressReport({
+      runs: poll.value,
+      testName,
+      timedOut: poll.timedOut,
+      waited: true,
+      durationMs: Date.now() - startedAt,
+      createdSimulators,
+      endpoint: options.endpoint
+    });
+  }
+  buildStressReport(input) {
+    const failed = input.runs.filter((run2) => run2.status !== "COMPLETED");
+    return {
+      kind: "run",
+      runs: input.runs,
+      id: input.runs.map((run2) => run2.id).join(","),
+      name: input.testName,
+      status: failed.length === 0 ? "COMPLETED" : "FAILED",
+      timedOut: input.timedOut,
+      waited: input.waited,
+      durationMs: input.durationMs,
+      chargers: [],
+      failReason: failed.length > 0 ? `${failed.length} of ${input.runs.length} run(s) did not complete` : null,
+      appUrl: appUrlFromEndpoint(input.endpoint),
+      createdSimulatorIds: input.createdSimulators.map((sim) => sim.id),
+      tornDown: false
+    };
   }
   async runPlan(options) {
     const launched = await this.client.testPlans.launch({
@@ -42632,6 +42975,8 @@ function readInputs(env = process.env) {
     modelId: getInput("model-id", env),
     endpointId: getInput("endpoint-id", env),
     protocol: getInput("protocol", env),
+    baseName: getInput("base-name", env),
+    runs: getNumberInput("runs", env),
     timeout: getInput("timeout", env),
     pollInterval: getInput("poll-interval", env),
     wait: getBooleanInput("wait", true, env),
@@ -42745,7 +43090,9 @@ async function run(env = process.env, deps = { createClient: createTimetickClien
       createSimulators: inputs.createSimulators,
       modelId: inputs.modelId,
       endpointId: inputs.endpointId,
-      protocol: inputs.protocol
+      protocol: inputs.protocol,
+      baseName: inputs.baseName,
+      runs: inputs.runs
     });
     platform.endGroup();
   } catch (error) {

@@ -45,6 +45,17 @@ inputs:
   protocol:
     description: OCPP protocol for created simulators (default taken from the charger model)
     required: false
+  base-name:
+    description: >-
+      Name for created simulators, e.g. "pr-{NUMBER}". Supports the {NUMBER},
+      {MODEL_NAME} and {PROTOCOL} tokens. Defaults to a timestamped ci-run name
+    required: false
+  runs:
+    description: >-
+      How many test runs to start, each on its own set of devices. Defaults to
+      as many as the selected devices fill (20 simulators for a 1-device test
+      run it 20 times)
+    required: false
   timeout:
     description: Max time to wait for the run to finish, e.g. 30m
     required: false

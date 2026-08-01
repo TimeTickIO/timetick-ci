@@ -136,6 +136,8 @@ Shared by both platforms.
 | `model-id`          | first from the project            | Charger model for created simulators                               |
 | `endpoint-id`       | first from the project            | Endpoint for created simulators                                    |
 | `protocol`          | taken from the charger model      | OCPP protocol for created simulators                               |
+| `base-name`         | `ci-run-<timestamp>`              | Name for created simulators, supports `{NUMBER}`, `{MODEL_NAME}`, `{PROTOCOL}` |
+| `runs`              | as many as the devices fill       | Runs to start, each on its own devices (20 sims, 1-device test → 20 runs) |
 | `sim-world-id`      | first sim world                   | Simulation world to run in                                         |
 | `project-id`        | —                                 | Sent as the `x-project-id` header                                  |
 | `endpoint`          | `https://app.timetick.io/graphql` | API endpoint                                                       |
